@@ -103,6 +103,17 @@ export function seatGeometry(kind = 'stadium') {
     ]);
     return { shell: mergeGeometries([pan, back]), frame: mergeGeometries(legs), simple: mergeGeometries([pan.clone(), back.clone()]) };
   }
+  if (kind === 'coach') { // upholstered seat with a headrest, on a pedestal
+    const cushion = new RoundedBoxGeometry(0.46, 0.13, 0.47, 3, 0.05).translate(0, 0.45, 0.02);
+    const back = new RoundedBoxGeometry(0.46, 0.74, 0.13, 3, 0.05); bend(back, 0.03, 0.02); back.rotateX(-0.17).translate(0, 0.86, -0.24);
+    const head = new RoundedBoxGeometry(0.34, 0.17, 0.1, 3, 0.04).rotateX(-0.17).translate(0, 1.21, -0.28);
+    const shell = mergeGeometries([cushion, back, head]);
+    const arms = [-0.26, 0.26].map((x) => new RoundedBoxGeometry(0.05, 0.05, 0.44, 2, 0.02).translate(x, 0.66, -0.03));
+    const posts = [-0.26, 0.26].map((x) => new THREE.BoxGeometry(0.04, 0.24, 0.05).translate(x, 0.52, -0.2));
+    const base = new THREE.BoxGeometry(0.4, 0.38, 0.06).translate(0, 0.19, -0.1);
+    const frameG = mergeGeometries([...arms, ...posts, base].map((g) => (g.index ? g.toNonIndexed() : g)));
+    return { shell, frame: frameG, simple: mergeGeometries([new THREE.BoxGeometry(0.46, 0.13, 0.47).translate(0, 0.45, 0.02), new THREE.BoxGeometry(0.46, 0.85, 0.13).rotateX(-0.17).translate(0, 0.9, -0.24)]) };
+  }
   if (kind === 'recliner') {
     const cushion = new RoundedBoxGeometry(0.6, 0.2, 0.62, 3, 0.07).translate(0, 0.42, 0.04);
     const back = new RoundedBoxGeometry(0.6, 0.66, 0.2, 3, 0.08).rotateX(-0.22).translate(0, 0.82, -0.28);
@@ -123,7 +134,7 @@ export function seatGeometry(kind = 'stadium') {
     new RoundedBoxGeometry(0.05, 0.035, 0.34, 2, 0.015).translate(x, 0.6, -0.04), // arm rest
     new THREE.BoxGeometry(0.03, 0.2, 0.03).translate(x, 0.5, -0.16),             // arm post
   ];
-  const frameG = mergeGeometries([...standard(-0.245), ...standard(0.245), new THREE.BoxGeometry(0.49, 0.03, 0.03).translate(0, 0.38, -0.12)].map((g) => g.toNonIndexed()));
+  const frameG = mergeGeometries([...standard(-0.245), ...standard(0.245), new THREE.BoxGeometry(0.49, 0.03, 0.03).translate(0, 0.38, -0.12)].map((g) => (g.index ? g.toNonIndexed() : g)));
   const simple = mergeGeometries([new THREE.BoxGeometry(0.44, 0.06, 0.4).translate(0, 0.43, 0.03), new THREE.BoxGeometry(0.44, 0.48, 0.05).rotateX(-0.2).translate(0, 0.74, -0.18), new THREE.BoxGeometry(0.4, 0.4, 0.05).translate(0, 0.2, -0.08)]);
   return { shell, frame: frameG, simple };
 }
@@ -255,12 +266,14 @@ export function band(f, out, { d = 0, y0 = 0, height = 0.9, text }) {
 }
 
 /* ---------- a flat block of seats on the floor (concert floor, cinema) ---------- */
-export function block(out, { code, zone, price, origin, yaw = 0, rows, cols, pitch = 0.92, step = 0.52, rise = 0, gapEvery = 0, rowName }) {
+export function block(out, { code, zone, price, origin, yaw = 0, rows, cols, pitch = 0.92, step = 0.52, rise = 0, gapEvery = 0, gaps = null, gap = 0.9, rowName }) {
   const sec = { code, zone, tier: zone, seats: [], rows, price };
   const fwd = new V3(Math.sin(yaw), 0, Math.cos(yaw)), side = new V3(Math.cos(yaw), 0, -Math.sin(yaw));
-  const W = (cols - 1) * step + (gapEvery ? Math.floor((cols - 1) / gapEvery) * 0.9 : 0), D = (rows - 1) * pitch;
+  // aisles: either after every `gapEvery` seats, or before each column listed in `gaps`
+  const gapsBefore = (c) => (gaps ? gaps.filter((g) => g <= c).length : gapEvery ? Math.floor(c / gapEvery) : 0);
+  const W = (cols - 1) * step + gapsBefore(cols - 1) * gap, D = (rows - 1) * pitch;
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const x = c * step + (gapEvery ? Math.floor(c / gapEvery) * 0.9 : 0) - W / 2;
+    const x = c * step + gapsBefore(c) * gap - W / 2;
     const p = origin.clone().addScaledVector(side, x).addScaledVector(fwd, -r * pitch); p.y += r * rise;
     sec.seats.push(out.seats.length);
     out.seats.push({ pos: p, yaw, row: r, rowName: rowName ? rowName(r) : String.fromCharCode(65 + r), num: c + 1, section: null });

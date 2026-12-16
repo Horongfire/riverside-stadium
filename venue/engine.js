@@ -93,12 +93,13 @@ export function venue(cfg) {
   const rand = P.rng(cfg.seed ?? 11);
   sections.forEach((sec, k) => {
     sec.index = k;
-    sec.seats.forEach((i) => { const s = seats[i]; s.section = sec; s.kind = sec.kind || cfg.seatKind || 'stadium'; s.free = rand() < (cfg.freeRate ?? 0.3); s.price = Math.round((sec.price * (1 + ((sec.rows - s.row) / sec.rows) * 0.3)) / 2) * 2; });
+    sec.seats.forEach((i) => { const s = seats[i]; s.section = sec; s.kind = sec.kind || cfg.seatKind || 'stadium'; s.free = rand() < (cfg.freeRate ?? 0.3); s.price = cfg.priceOf ? cfg.priceOf(s, sec) : Math.round((sec.price * (1 + ((sec.rows - s.row) / sec.rows) * 0.3)) / 2) * 2; });
     const free = sec.seats.filter((i) => seats[i].free);
     sec.free = free.length; sec.from = free.length ? Math.min(...free.map((i) => seats[i].price)) : null;
   });
   const total = seats.length;
   const nameOf = (sec) => sec.label || `${cfg.sectionWord ?? 'Section'} ${sec.code}`;
+  const seatOf = (s) => (cfg.seatName ? cfg.seatName(s) : `Row ${s.rowName}, seat ${s.num}`);
 
   /* ---------- seats: meshes (a light far version and a detailed near version) ---------- */
   const kinds = {};
@@ -212,6 +213,7 @@ export function venue(cfg) {
     fly(ov.pos, ov.target, { dur: 1.9, then: () => setOrbit(ov.target, 12, cfg.maxDistance ?? 460) });
   }
   function sectionView(sec) {
+    if (sec.view) return { pos: sec.view.pos.clone(), target: sec.view.target.clone() };
     const dist = Math.max(sec.width * 0.78, sec.depth * 1.5) + 9;
     const pos = sec.center.clone().addScaledVector(sec.inward, dist).add(new V3(0, sec.depth * 0.3 + 3.5, 0));
     return { pos, target: sec.center.clone() };
@@ -226,7 +228,7 @@ export function venue(cfg) {
     chosen = s; focus = s.section; mode = 'seat'; paint(); refreshNear(true); hud();
     const fwd = new V3(Math.sin(s.yaw), 0, Math.cos(s.yaw));
     look.eye.copy(s.pos).addScaledVector(fwd, -0.06).add(new V3(0, cfg.eyeHeight ?? 1.12, 0));
-    const tgt = cfg.focus.clone();
+    const tgt = (cfg.focusFor ? cfg.focusFor(s) : cfg.focus).clone();
     fly(look.eye, tgt, { dur: 1.6, then: () => {
       const d = tgt.clone().sub(look.eye).normalize();
       look.yaw = Math.atan2(d.x, d.z); look.pitch = Math.asin(d.y); look.vy = look.vp = 0;
@@ -300,7 +302,7 @@ export function venue(cfg) {
     else if (mode === 'section') {
       const s = seatUnder(e);
       if (s && s.free) toSeat(s);
-      else if (s) flash(`Row ${s.rowName}, seat ${s.num} is taken. Gold seats are free.`);
+      else if (s) flash(`${seatOf(s)} is taken. ${cfg.freeWord ?? 'Gold'} seats are free.`);
       else { const h = cast(e, hits); if (h && h.object.userData.sec !== focus) toSection(h.object.userData.sec); }
     }
   }
@@ -321,7 +323,7 @@ export function venue(cfg) {
     if (s === hoverSeat) return;
     hoverSeat = s;
     if (s) {
-      tip.innerHTML = `<b>Row ${s.rowName}, seat ${s.num}</b><span>${s.free ? `<em>${money(s.price)}</em> available` : 'Taken'}</span>`;
+      tip.innerHTML = `<b>${seatOf(s)}</b><span>${s.free ? `<em>${money(s.price)}</em> available` : 'Taken'}</span>`;
       tip.hidden = false;
       ring.position.copy(s.pos).add(new V3(0, 0.02, 0)); ring.visible = true;
     } else { tip.hidden = true; ring.visible = mode === 'myseat'; }
@@ -356,7 +358,7 @@ export function venue(cfg) {
       hint.textContent = coarse ? 'Tap a gold seat to sit in it.' : 'Click a gold seat to sit in it. Drag to turn.';
     } else {
       const s = chosen;
-      title.textContent = `Row ${s.rowName}, seat ${s.num}`;
+      title.textContent = seatOf(s);
       sub.innerHTML = `${nameOf(s.section)}, ${s.section.zone}. <em>${money(s.price)}</em>`;
       acts.append(button(nameOf(s.section), () => toSection(s.section)));
       if (mode === 'seat') acts.append(button('See the seat', toMySeat));
@@ -372,7 +374,7 @@ export function venue(cfg) {
   /* ---------- booking ---------- */
   const dlg = $('book');
   function book(s) {
-    $('bkSeat').textContent = `${nameOf(s.section)}, row ${s.rowName}, seat ${s.num}`;
+    $('bkSeat').textContent = `${nameOf(s.section)}, ${cfg.seatName ? seatOf(s) : `row ${s.rowName}, seat ${s.num}`}`;
     $('bkZone').textContent = s.section.zone;
     $('bkPrice').textContent = money(s.price);
     $('bkFee').textContent = money(Math.round(s.price * 0.08));
@@ -382,7 +384,7 @@ export function venue(cfg) {
   }
   $('bkConfirm').addEventListener('click', () => {
     const s = chosen; if (!s) return;
-    $('tkSeat').textContent = `${s.section.code} / ${s.rowName} / ${s.num}`;
+    $('tkSeat').textContent = cfg.ticketSeat ? cfg.ticketSeat(s) : `${s.section.code} / ${s.rowName} / ${s.num}`;
     $('tkPrice').textContent = money(s.price);
     $('tkCode').textContent = `${cfg.code ?? 'PG'}-${s.section.code}${s.rowName}${String(s.num).padStart(2, '0')}`;
     dlg.dataset.step = 'ticket';
