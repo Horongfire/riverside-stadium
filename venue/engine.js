@@ -18,6 +18,19 @@ const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a),
 const money = (n) => `$${n.toLocaleString('en-US')}`;
 
 
+// one bad pixel (NaN or Inf from a grazing highlight) would be spread by the
+// bloom into a black sheet over half the screen for a frame; zero it first
+const CleanShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      for (int i = 0; i < 4; i++) { if (!(c[i] > -1e4 && c[i] < 1e4)) c[i] = 0.; }
+      gl_FragColor = c;
+    }`,
+};
+
 const BlurShader = {
   uniforms: { tDiffuse: { value: null }, uVel: { value: new THREE.Vector2() }, uZoom: { value: 0 }, uVig: { value: 0.5 }, uAspect: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -137,6 +150,7 @@ export function venue(cfg) {
   /* ---------- post ---------- */
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new ShaderPass(CleanShader));
   let gtao = null;
   if (!lite) {
     gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
