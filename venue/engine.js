@@ -17,6 +17,7 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const money = (n) => `$${n.toLocaleString('en-US')}`;
 
+
 const BlurShader = {
   uniforms: { tDiffuse: { value: null }, uVel: { value: new THREE.Vector2() }, uZoom: { value: 0 }, uVig: { value: 0.5 }, uAspect: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -97,6 +98,7 @@ export function venue(cfg) {
     sec.free = free.length; sec.from = free.length ? Math.min(...free.map((i) => seats[i].price)) : null;
   });
   const total = seats.length;
+  const nameOf = (sec) => sec.label || `${cfg.sectionWord ?? 'Section'} ${sec.code}`;
 
   /* ---------- seats: meshes (a light far version and a detailed near version) ---------- */
   const kinds = {};
@@ -309,7 +311,7 @@ export function venue(cfg) {
     if (sec) {
       hits[sec.index].material = hoverMat;
       outline.geometry.setFromPoints(sec.outline); outline.visible = true;
-      tip.innerHTML = `<b>${cfg.sectionWord ?? 'Section'} ${sec.code}</b><span>${sec.zone}</span><span>${sec.free ? `${sec.free} seats from <em>${money(sec.from)}</em>` : 'Sold out'}</span>`;
+      tip.innerHTML = `<b>${nameOf(sec)}</b><span>${sec.zone}</span><span>${sec.free ? `${sec.free} seats from <em>${money(sec.from)}</em>` : 'Sold out'}</span>`;
       tip.hidden = false;
     } else { outline.visible = false; tip.hidden = true; }
     if (mode === 'overview') paint();
@@ -348,15 +350,15 @@ export function venue(cfg) {
       hint.textContent = coarse ? `Drag to turn, pinch to zoom, tap a ${(cfg.sectionWord ?? 'Section').toLowerCase()}.` : `Drag to turn, right-drag to pan, scroll to zoom. Click a ${(cfg.sectionWord ?? 'Section').toLowerCase()}.`;
     } else if (mode === 'section') {
       const s = focus;
-      title.textContent = `${cfg.sectionWord ?? 'Section'} ${s.code}`;
+      title.textContent = nameOf(s);
       sub.innerHTML = `${s.zone}. ${s.free ? `${s.free} free seats from <em>${money(s.from)}</em>.` : 'Sold out.'} <span class="legend"><i class="dot-free"></i>free</span>`;
       acts.append(button('All sections', toOverview));
       hint.textContent = coarse ? 'Tap a gold seat to sit in it.' : 'Click a gold seat to sit in it. Drag to turn.';
     } else {
       const s = chosen;
       title.textContent = `Row ${s.rowName}, seat ${s.num}`;
-      sub.innerHTML = `${cfg.sectionWord ?? 'Section'} ${s.section.code}, ${s.section.zone}. <em>${money(s.price)}</em>`;
-      acts.append(button(`${cfg.sectionWord ?? 'Section'} ${s.section.code}`, () => toSection(s.section)));
+      sub.innerHTML = `${nameOf(s.section)}, ${s.section.zone}. <em>${money(s.price)}</em>`;
+      acts.append(button(nameOf(s.section), () => toSection(s.section)));
       if (mode === 'seat') acts.append(button('See the seat', toMySeat));
       else acts.append(button('Back to the view', () => toSeat(s)));
       acts.append(button(`Book for ${money(s.price)}`, () => book(s), true));
@@ -370,7 +372,7 @@ export function venue(cfg) {
   /* ---------- booking ---------- */
   const dlg = $('book');
   function book(s) {
-    $('bkSeat').textContent = `${cfg.sectionWord ?? 'Section'} ${s.section.code}, row ${s.rowName}, seat ${s.num}`;
+    $('bkSeat').textContent = `${nameOf(s.section)}, row ${s.rowName}, seat ${s.num}`;
     $('bkZone').textContent = s.section.zone;
     $('bkPrice').textContent = money(s.price);
     $('bkFee').textContent = money(Math.round(s.price * 0.08));
