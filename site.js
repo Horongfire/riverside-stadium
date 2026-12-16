@@ -137,5 +137,6 @@ window.venueDemo = venue({
   focus: new V3(0, 0.5, 0),
   near: 75, far: 280,
   sectionWord: 'Block',
+  freeWord: 'Cyan',
   code: 'RS',
 });

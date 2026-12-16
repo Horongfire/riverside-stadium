@@ -53,7 +53,8 @@ export function venue(cfg) {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = cfg.env ?? 0.35;
   const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.3, 4000);
-  scene.add(new THREE.HemisphereLight(cfg.hemiSky ?? '#9fb2d6', cfg.hemiGround ?? '#1c1915', cfg.hemi ?? 0.6));
+  const hemi = new THREE.HemisphereLight(cfg.hemiSky ?? '#9fb2d6', cfg.hemiGround ?? '#1c1915', cfg.hemi ?? 0.6);
+  scene.add(hemi);
   const key = new THREE.DirectionalLight(cfg.keyColor ?? '#fff1de', cfg.key ?? 2.6);
   key.position.copy(cfg.keyPos ?? new V3(80, 160, -60));
   key.castShadow = true;
@@ -78,7 +79,7 @@ export function venue(cfg) {
   const group = new THREE.Group(); scene.add(group);
   const out = P.collector();
   const ticks = [];
-  const ctx = { THREE, P, scene, group, out, M, cfg, renderer, lite, tick: (fn) => ticks.push(fn) };
+  const ctx = { THREE, P, scene, group, out, M, cfg, renderer, lite, hemi, key, tick: (fn) => ticks.push(fn) };
   cfg.build(ctx);
   P.realise(out, M, group);
   const ribbonTex = new Map();
