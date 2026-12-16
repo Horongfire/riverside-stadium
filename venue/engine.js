@@ -71,8 +71,13 @@ export function venue(cfg) {
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(cfg.lampColor ?? '#fff6e8').multiplyScalar(5), toneMapped: false, side: THREE.DoubleSide }),
     steel: new THREE.MeshStandardMaterial({ color: '#a3a9b0', roughness: 0.3, metalness: 0.9 }),
     nosing: new THREE.MeshStandardMaterial({ color: cfg.nosing ?? '#d9d4c7', roughness: 0.6 }),
-    shell: new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.42, clearcoat: 0.45, clearcoatRoughness: 0.35 }),
-    frame: new THREE.MeshStandardMaterial({ color: '#50555c', roughness: 0.38, metalness: 0.85 }),
+    // moulded plastic by default; cfg.upholstery gives woven fabric and plastic trims (cabins)
+    shell: cfg.upholstery
+      ? new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.92, sheen: 0.6, sheenRoughness: 0.7, sheenColor: '#c9cfe0' })
+      : new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.42, clearcoat: 0.45, clearcoatRoughness: 0.35 }),
+    frame: cfg.upholstery
+      ? new THREE.MeshStandardMaterial({ color: cfg.trimColor ?? '#9a9ca2', roughness: 0.45, metalness: 0.05, vertexColors: true })
+      : new THREE.MeshStandardMaterial({ color: '#50555c', roughness: 0.38, metalness: 0.85 }),
   };
 
   /* ---------- build the venue ---------- */
@@ -229,6 +234,7 @@ export function venue(cfg) {
     chosen = s; focus = s.section; mode = 'seat'; paint(); refreshNear(true); hud();
     const fwd = new V3(Math.sin(s.yaw), 0, Math.cos(s.yaw));
     look.eye.copy(s.pos).addScaledVector(fwd, -0.06).add(new V3(0, cfg.eyeHeight ?? 1.12, 0));
+    if (cfg.eyeShift) look.eye.add(cfg.eyeShift(s)); // e.g. lean away from a cabin wall
     const tgt = (cfg.focusFor ? cfg.focusFor(s) : cfg.focus).clone();
     fly(look.eye, tgt, { dur: 1.6, then: () => {
       const d = tgt.clone().sub(look.eye).normalize();
@@ -413,7 +419,7 @@ export function venue(cfg) {
       camera.position.copy(look.eye); camera.lookAt(tmp.copy(look.eye).add(lookDir()));
     } else orbit.update();
     // a wider lens on portrait screens; the seat view keeps whatever zoom the wheel set
-    const lens = camera.aspect < 1 ? 56 : 42;
+    const base = camera.aspect < 1 ? 56 : 42, lens = mode === 'seat' && cfg.seatLens ? Math.max(cfg.seatLens, base) : base; // cabins want a wider seat lens
     if ((mode !== 'seat' || flight) && camera.fov !== lens) { camera.fov += (lens - camera.fov) * 0.15; if (Math.abs(camera.fov - lens) < 0.05) camera.fov = lens; camera.updateProjectionMatrix(); }
     // keep the free orbit near the venue
     if (mode === 'overview' && !flight) { const t = orbit.target; const r = Math.hypot(t.x - ov.target.x, t.z - ov.target.z), lim = R * 0.9; if (r > lim) { const s = lim / r; t.x = ov.target.x + (t.x - ov.target.x) * s; t.z = ov.target.z + (t.z - ov.target.z) * s; } t.y = THREE.MathUtils.clamp(t.y, 0, 40); }

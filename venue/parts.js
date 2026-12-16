@@ -103,15 +103,22 @@ export function seatGeometry(kind = 'stadium') {
     ]);
     return { shell: mergeGeometries([pan, back]), frame: mergeGeometries(legs), simple: mergeGeometries([pan.clone(), back.clone()]) };
   }
-  if (kind === 'coach') { // upholstered seat with a headrest, on a pedestal
-    const cushion = new RoundedBoxGeometry(0.46, 0.13, 0.47, 3, 0.05).translate(0, 0.45, 0.02);
-    const back = new RoundedBoxGeometry(0.46, 0.74, 0.13, 3, 0.05); bend(back, 0.03, 0.02); back.rotateX(-0.17).translate(0, 0.86, -0.24);
-    const head = new RoundedBoxGeometry(0.34, 0.17, 0.1, 3, 0.04).rotateX(-0.17).translate(0, 1.21, -0.28);
+  if (kind === 'coach' || kind === 'airline') { // upholstered seat with a headrest, on a pedestal; airline adds a seatback screen
+    const cushion = new RoundedBoxGeometry(0.46, 0.13, 0.47, 5, 0.05).translate(0, 0.45, 0.02);
+    const back = new RoundedBoxGeometry(0.46, 0.74, 0.13, 5, 0.05); bend(back, 0.03, 0.02); back.rotateX(-0.17).translate(0, 0.86, -0.24);
+    const head = new RoundedBoxGeometry(0.34, 0.17, 0.1, 5, 0.04).rotateX(-0.17).translate(0, 1.21, -0.28);
+    // on the back of the backrest: the folded tray and its latch, and on airline seats a screen
+    const onBack = (g, y, z) => { g.translate(0, y, z); bend(g, 0.03, 0.02); return g.rotateX(-0.17).translate(0, 0.86, -0.24); }; // follows the dished back
+    const backParts = [onBack(new RoundedBoxGeometry(0.38, 0.27, 0.018, 3, 0.008), -0.13, -0.072), onBack(new THREE.BoxGeometry(0.05, 0.02, 0.02), 0.03, -0.078)];
+    if (kind === 'airline') backParts.push(onBack(new RoundedBoxGeometry(0.25, 0.155, 0.02, 3, 0.008), 0.17, -0.074));
     const shell = mergeGeometries([cushion, back, head]);
     const arms = [-0.26, 0.26].map((x) => new RoundedBoxGeometry(0.05, 0.05, 0.44, 2, 0.02).translate(x, 0.66, -0.03));
     const posts = [-0.26, 0.26].map((x) => new THREE.BoxGeometry(0.04, 0.24, 0.05).translate(x, 0.52, -0.2));
     const base = new THREE.BoxGeometry(0.4, 0.38, 0.06).translate(0, 0.19, -0.1);
-    const frameG = mergeGeometries([...arms, ...posts, base].map((g) => (g.index ? g.toNonIndexed() : g)));
+    // vertex colours: trims take the material colour, the screen is dark glass (used when the frame material has vertexColors)
+    const tone = (g, c) => { g = g.index ? g.toNonIndexed() : g; g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => c).flat(), 3)); return g; };
+    const screen = kind === 'airline' ? [tone(backParts.pop(), [0.07, 0.08, 0.1])] : [];
+    const frameG = mergeGeometries([...[...arms, ...posts, base, ...backParts].map((g) => tone(g, [1, 1, 1])), ...screen]);
     return { shell, frame: frameG, simple: mergeGeometries([new THREE.BoxGeometry(0.46, 0.13, 0.47).translate(0, 0.45, 0.02), new THREE.BoxGeometry(0.46, 0.85, 0.13).rotateX(-0.17).translate(0, 0.9, -0.24)]) };
   }
   if (kind === 'recliner') {
