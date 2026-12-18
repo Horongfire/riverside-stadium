@@ -228,6 +228,29 @@ export function venue(cfg) {
   }
   function lookDir() { return new V3(Math.cos(look.pitch) * Math.sin(look.yaw), Math.sin(look.pitch), Math.cos(look.pitch) * Math.cos(look.yaw)); }
 
+  /* ---------- levels and the back button ----------
+     Each step down (a section, a seat, a look at the seat) adds a browser
+     history entry, so the browser's Back goes up one level. Every way up on
+     the page (buttons, Esc, scrolling out) walks that same history back. */
+  const LV = { overview: 0, section: 1, seat: 2, myseat: 3 };
+  let hist = 0;
+  function mark() { const l = LV[mode]; if (l > hist) { history.pushState({ vk: l }, ''); hist = l; } else history.replaceState({ vk: l }, ''); }
+  function goTo(l) {
+    if (l === 0) toOverview(); else if (l === 1) toSection(chosen ? chosen.section : focus); else if (l === 2) toSeat(chosen);
+  }
+  function goUp(target) {
+    const cur = LV[mode];
+    if (cur <= target) return;
+    if (hist >= cur) history.go(target - cur); // popstate does the move
+    else { hist = target; goTo(target); }
+  }
+  addEventListener('popstate', (e) => {
+    const t = e.state && e.state.vk != null ? e.state.vk : 0;
+    hist = t;
+    if (dlg.open) dlg.close();
+    if (LV[mode] > t) goTo(t);
+  });
+
   function toOverview() {
     mode = 'overview'; focus = null; chosen = null; ring.visible = false; paint(); hud();
     fly(ov.pos, ov.target, { dur: 1.9, then: () => setOrbit(ov.target, 12, cfg.maxDistance ?? 460) });
@@ -240,12 +263,12 @@ export function venue(cfg) {
   }
   function toSection(sec) {
     mode = 'section'; focus = sec; chosen = null; ring.visible = false; hovered = null; outline.visible = false;
-    paint(); refreshNear(true); hud();
+    paint(); refreshNear(true); hud(); mark();
     const v = sectionView(sec);
     fly(v.pos, v.target, { dur: 1.8, lift: 12, then: () => setOrbit(v.target, 5, 90) });
   }
   function toSeat(s) {
-    chosen = s; focus = s.section; mode = 'seat'; paint(); refreshNear(true); hud();
+    chosen = s; focus = s.section; mode = 'seat'; paint(); refreshNear(true); hud(); mark();
     const fwd = new V3(Math.sin(s.yaw), 0, Math.cos(s.yaw));
     look.eye.copy(s.pos).addScaledVector(fwd, -0.06).add(new V3(0, cfg.eyeHeight ?? 1.12, 0));
     if (cfg.eyeShift) look.eye.add(cfg.eyeShift(s)); // e.g. lean away from a cabin wall
@@ -257,7 +280,7 @@ export function venue(cfg) {
   }
   function toMySeat() {
     const s = chosen; if (!s) return;
-    mode = 'myseat'; hud();
+    mode = 'myseat'; hud(); mark();
     const fwd = new V3(Math.sin(s.yaw), 0, Math.cos(s.yaw)), side = new V3(fwd.z, 0, -fwd.x);
     const tgt = s.pos.clone().add(new V3(0, 0.55, 0));
     ring.position.copy(s.pos).add(new V3(0, 0.02, 0.0)); ring.visible = true;
@@ -300,7 +323,13 @@ export function venue(cfg) {
     if (e.target === canvas && moved < 7 && quick && !flight) click(e);
   });
   canvas.addEventListener('pointerleave', () => { lastMove = null; setHover(null); setHoverSeat(null); });
+  let outPush = 0;
   canvas.addEventListener('wheel', (e) => {
+    if (flight) return;
+    // keep scrolling out at the widest view and you step back up: seat to its section, section to the whole map
+    const atWidest = mode === 'seat' ? camera.fov >= 79.5 : mode === 'section' && camera.position.distanceTo(orbit.target) >= orbit.maxDistance * 0.97;
+    if (e.deltaY > 0 && atWidest) { outPush += e.deltaY; if (outPush > 280) { outPush = 0; goUp(LV[mode] - 1); } }
+    else outPush = 0;
     if (mode !== 'seat') return;
     e.preventDefault(); camera.fov = THREE.MathUtils.clamp(camera.fov + e.deltaY * 0.03, 24, 80); camera.updateProjectionMatrix();
   }, { passive: false });
@@ -367,6 +396,7 @@ export function venue(cfg) {
     acts.replaceChildren();
     tip.hidden = true;
     const freeAll = seats.filter((s) => s.free).length;
+    const word = (cfg.sectionWord ?? 'Section').toLowerCase(), free = (cfg.freeWord ?? 'Gold').toLowerCase();
     if (mode === 'overview') {
       title.textContent = `Choose a ${(cfg.sectionWord ?? 'Section').toLowerCase()}`;
       sub.innerHTML = `${sections.length} ${(cfg.sectionWord ?? 'Section').toLowerCase()}s, ${freeAll.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} seats free.`;
@@ -375,17 +405,17 @@ export function venue(cfg) {
       const s = focus;
       title.textContent = nameOf(s);
       sub.innerHTML = `${s.zone}. ${s.free ? `${s.free} free seats from <em>${money(s.from)}</em>.` : 'Sold out.'} <span class="legend"><i class="dot-free"></i>free</span>`;
-      acts.append(button('All sections', toOverview));
-      hint.textContent = coarse ? 'Tap a gold seat to sit in it.' : 'Click a gold seat to sit in it. Drag to turn.';
+      acts.append(button(`Back to all ${word}s`, () => goUp(0)));
+      hint.textContent = coarse ? `Tap a ${free} seat to sit in it.` : `Click a ${free} seat to sit in it. Drag to turn, scroll out to see all ${word}s.`;
     } else {
       const s = chosen;
       title.textContent = seatOf(s);
       sub.innerHTML = `${nameOf(s.section)}, ${s.section.zone}. <em>${money(s.price)}</em>`;
-      acts.append(button(nameOf(s.section), () => toSection(s.section)));
+      acts.append(button(`Other seats in ${nameOf(s.section)}`, () => goUp(1)));
       if (mode === 'seat') acts.append(button('See the seat', toMySeat));
-      else acts.append(button('Back to the view', () => toSeat(s)));
+      else acts.append(button('Back to the view', () => goUp(2)));
       acts.append(button(`Book for ${money(s.price)}`, () => book(s), true));
-      hint.textContent = mode === 'seat' ? (coarse ? 'Drag to look around.' : 'Drag to look around. Scroll to zoom.') : 'Drag to turn around your seat.';
+      hint.textContent = mode === 'seat' ? (coarse ? 'Drag to look around.' : 'Drag to look around. Scroll to zoom, keep scrolling out or press Esc for other seats.') : 'Drag to turn around your seat. Esc goes back.';
     }
     hudEl.dataset.mode = mode; document.body.dataset.mode = mode;
   }
@@ -413,8 +443,8 @@ export function venue(cfg) {
   });
   dlg.addEventListener('close', () => { if (dlg.dataset.step === 'ticket') { paint(); hud(); } });
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
-  $('btnHome')?.addEventListener('click', toOverview);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dlg.open) { if (mode === 'myseat') toSeat(chosen); else if (mode === 'seat') toSection(chosen.section); else if (mode === 'section') toOverview(); } });
+  $('btnHome')?.addEventListener('click', () => goUp(0));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dlg.open && LV[mode] > 0) goUp(LV[mode] - 1); });
 
   /* ---------- frame loop ---------- */
   const prevVP = new THREE.Matrix4(), tmp = new V3(), vel = new THREE.Vector2();

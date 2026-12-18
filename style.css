@@ -107,6 +107,10 @@ body { background: var(--color-shade); overscroll-behavior: none; }
   .hud { flex-wrap: wrap; border-radius: var(--radius-card); gap: var(--space-sm); padding: var(--space-md); bottom: var(--space-sm); }
   .hud-actions { width: 100%; }
   .hud-actions .btn { flex: 1; padding-inline: var(--space-xs); }
+  /* longer way-back labels: the actions wrap, booking gets its own full row on top */
+  .hud-actions { flex-wrap: wrap; }
+  .hud-actions .btn:not(.btn-quiet) { flex-basis: 100%; order: -1; }
+  .hint { width: calc(100% - 2 * var(--gutter)); text-align: center; white-space: normal; }
   .hint { bottom: calc(var(--hud-h, 170px) + var(--space-xs)); }
   .credit { display: none; }
 }
