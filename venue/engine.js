@@ -221,8 +221,11 @@ export function venue(cfg) {
   }
 
   /* ---------- flights ---------- */
+  // what the camera is looking at right now (kept by the frame loop): a new flight starts
+  // from there, so a click mid-flight turns the camera smoothly instead of jumping
+  const aim = new V3();
   function fly(pos, target, { dur = 1.7, lift = 0, then } = {}) {
-    const from = mode === 'seat' ? look.eye.clone().add(lookDir()) : orbit.target.clone();
+    const from = aim.clone();
     orbit.enabled = false;
     flight = { p0: camera.position.clone(), p1: pos.clone(), t0: from, t1: target.clone(), t: 0, dur: reduce ? 0.001 : dur, lift, then };
   }
@@ -253,7 +256,7 @@ export function venue(cfg) {
 
   function toOverview() {
     mode = 'overview'; focus = null; chosen = null; ring.visible = false; paint(); hud();
-    fly(ov.pos, ov.target, { dur: 1.9, then: () => setOrbit(ov.target, 12, cfg.maxDistance ?? 460) });
+    fly(ov.pos, ov.target, { dur: 1.5, then: () => setOrbit(ov.target, 12, cfg.maxDistance ?? 460) });
   }
   function sectionView(sec) {
     if (sec.view) return { pos: sec.view.pos.clone(), target: sec.view.target.clone() };
@@ -265,15 +268,16 @@ export function venue(cfg) {
     mode = 'section'; focus = sec; chosen = null; ring.visible = false; hovered = null; outline.visible = false;
     paint(); refreshNear(true); hud(); mark();
     const v = sectionView(sec);
-    fly(v.pos, v.target, { dur: 1.8, lift: 12, then: () => setOrbit(v.target, 5, 90) });
+    fly(v.pos, v.target, { dur: 1.4, lift: 12, then: () => setOrbit(v.target, 5, 90) });
   }
   function toSeat(s) {
-    chosen = s; focus = s.section; mode = 'seat'; paint(); refreshNear(true); hud(); mark();
+    const hopping = mode === 'seat'; // from one seat straight to another in the same section
+    chosen = s; focus = s.section; mode = 'seat'; look.drag = null; paint(); refreshNear(true); hud(); mark();
     const fwd = new V3(Math.sin(s.yaw), 0, Math.cos(s.yaw));
     look.eye.copy(s.pos).addScaledVector(fwd, -0.06).add(new V3(0, cfg.eyeHeight ?? 1.12, 0));
     if (cfg.eyeShift) look.eye.add(cfg.eyeShift(s)); // e.g. lean away from a cabin wall
     const tgt = (cfg.focusFor ? cfg.focusFor(s) : cfg.focus).clone();
-    fly(look.eye, tgt, { dur: 1.6, then: () => {
+    fly(look.eye, tgt, { dur: hopping ? 0.9 : 1.3, then: () => {
       const d = tgt.clone().sub(look.eye).normalize();
       look.yaw = Math.atan2(d.x, d.z); look.pitch = Math.asin(d.y); look.vy = look.vp = 0;
     } });
@@ -320,7 +324,8 @@ export function venue(cfg) {
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), quick = performance.now() - down.t < 450;
     down = null;
-    if (e.target === canvas && moved < 7 && quick && !flight) click(e);
+    // clicks count during a flight too: they redirect it from wherever the camera is
+    if (e.target === canvas && moved < 7 && quick) click(e);
   });
   canvas.addEventListener('pointerleave', () => { lastMove = null; setHover(null); setHoverSeat(null); });
   let outPush = 0;
@@ -342,10 +347,21 @@ export function venue(cfg) {
   }
   function seatUnder(e) {
     const K = kinds[focus.kind || cfg.seatKind || 'stadium'];
-    const h = cast(e, [K.shell]);
-    if (!h || h.instanceId == null) return null;
-    const s = seats[K.near[h.instanceId]];
-    return s && s.section === focus ? s : null;
+    cast(e, []); // aims the ray
+    // the first seat of this section along the ray, even behind a seat of the block next door
+    for (const h of ray.intersectObject(K.shell, false)) {
+      const s = h.instanceId != null && seats[K.near[h.instanceId]];
+      if (s && s.section === focus) return s;
+    }
+    // a click in the gap between seats takes the nearest seat of this section
+    const a = cast(e, [hits[focus.index]]);
+    if (!a) return null;
+    let best = null, bd = (cfg.seatSnap ?? 0.9) ** 2;
+    for (const i of focus.seats) {
+      const p = seats[i].pos, d = (p.x - a.point.x) ** 2 + (p.z - a.point.z) ** 2;
+      if (d < bd) { bd = d; best = seats[i]; }
+    }
+    return best;
   }
   function click(e) {
     if (mode === 'overview') { const h = cast(e, hits); if (h) toSection(h.object.userData.sec); }
@@ -354,6 +370,11 @@ export function venue(cfg) {
       if (s && s.free) toSeat(s);
       else if (s) flash(`${seatOf(s)} is taken. ${cfg.freeWord ?? 'Gold'} seats are free.`);
       else { const h = cast(e, hits); if (h && h.object.userData.sec !== focus) toSection(h.object.userData.sec); }
+    } else if (mode === 'seat') {
+      // from a seat, click another free seat in view to move to it
+      const s = seatUnder(e);
+      if (s && s.free && s !== chosen) toSeat(s);
+      else if (s && !s.free) flash(`${seatOf(s)} is taken. ${cfg.freeWord ?? 'Gold'} seats are free.`);
     }
   }
   function setHover(sec) {
@@ -362,7 +383,8 @@ export function venue(cfg) {
     hovered = sec;
     if (sec) {
       hits[sec.index].material = hoverMat;
-      outline.geometry.setFromPoints(sec.outline); outline.visible = true;
+      // a fresh geometry each time: setFromPoints reuses the old buffer, and outlines differ in length
+      outline.geometry.dispose(); outline.geometry = new THREE.BufferGeometry().setFromPoints(sec.outline); outline.visible = true;
       tip.innerHTML = `<b>${nameOf(sec)}</b><span>${sec.zone}</span><span>${sec.free ? `${sec.free} seats from <em>${money(sec.from)}</em>` : 'Sold out'}</span>`;
       tip.hidden = false;
     } else { outline.visible = false; tip.hidden = true; }
@@ -384,7 +406,7 @@ export function venue(cfg) {
     const e = lastMove;
     tip.style.transform = `translate(${e.clientX + 16}px, ${e.clientY + 16}px)`;
     if (mode === 'overview') { const h = cast(e, hits); setHover(h ? h.object.userData.sec : null); }
-    else if (mode === 'section') setHoverSeat(seatUnder(e));
+    else if (mode === 'section' || (mode === 'seat' && !look.drag)) { const s = seatUnder(e); setHoverSeat(s === chosen ? null : s); }
   }
 
   /* ---------- HUD ---------- */
@@ -415,7 +437,7 @@ export function venue(cfg) {
       if (mode === 'seat') acts.append(button('See the seat', toMySeat));
       else acts.append(button('Back to the view', () => goUp(2)));
       acts.append(button(`Book for ${money(s.price)}`, () => book(s), true));
-      hint.textContent = mode === 'seat' ? (coarse ? 'Drag to look around.' : 'Drag to look around. Scroll to zoom, keep scrolling out or press Esc for other seats.') : 'Drag to turn around your seat. Esc goes back.';
+      hint.textContent = mode === 'seat' ? (coarse ? `Drag to look around, tap another ${free} seat to move.` : `Drag to look around, click another ${free} seat to move. Scroll out or press Esc for the whole ${word}.`) : 'Drag to turn around your seat. Esc goes back.';
     }
     hudEl.dataset.mode = mode; document.body.dataset.mode = mode;
   }
@@ -450,18 +472,20 @@ export function venue(cfg) {
   const prevVP = new THREE.Matrix4(), tmp = new V3(), vel = new THREE.Vector2();
   let prevDist = 0, zoomV = 0, last = performance.now();
   function frame(now) {
+    // ask for the next frame first: one bad frame must never stop the venue
+    requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, 0.05); last = now;
     if (flight) {
       flight.t += dt / flight.dur;
       const k = ease(Math.min(flight.t, 1));
       camera.position.lerpVectors(flight.p0, flight.p1, k).y += Math.sin(Math.PI * k) * flight.lift;
       const tg = tmp.lerpVectors(flight.t0, flight.t1, k);
-      camera.lookAt(tg);
+      camera.lookAt(tg); aim.copy(tg);
       if (flight.t >= 1) { const f = flight; flight = null; f.then?.(); }
     } else if (mode === 'seat') {
       if (!look.drag) { look.yaw += look.vy; look.pitch = THREE.MathUtils.clamp(look.pitch + look.vp, -1.1, 0.9); look.vy *= 0.9; look.vp *= 0.9; }
-      camera.position.copy(look.eye); camera.lookAt(tmp.copy(look.eye).add(lookDir()));
-    } else orbit.update();
+      camera.position.copy(look.eye); camera.lookAt(aim.copy(look.eye).add(lookDir()));
+    } else { orbit.update(); aim.copy(orbit.target); }
     // a wider lens on portrait screens; the seat view keeps whatever zoom the wheel set
     const base = camera.aspect < 1 ? 56 : 42, lens = mode === 'seat' && cfg.seatLens ? Math.max(cfg.seatLens, base) : base; // cabins want a wider seat lens
     if ((mode !== 'seat' || flight) && camera.fov !== lens) { camera.fov += (lens - camera.fov) * 0.15; if (Math.abs(camera.fov - lens) < 0.05) camera.fov = lens; camera.updateProjectionMatrix(); }
@@ -490,7 +514,6 @@ export function venue(cfg) {
     hoverFrame();
     refreshNear();
     composer.render(dt);
-    requestAnimationFrame(frame);
   }
 
   function resize() {
